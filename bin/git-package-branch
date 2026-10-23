@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# git-package-branch — bundle a local branch for handoff to a machine that
+# IS authorized to push, when this one isn't. Run 'git package-branch -h'.
+
+set -euo pipefail
+
+die()  { printf 'git-package-branch: %s\n' "$1" >&2; exit "${2:-1}"; }
+warn() { printf 'git-package-branch: %s\n' "$1" >&2; }
+
+usage() {
+  cat <<'EOF'
+Usage: git package-branch [branch] [base] [output-dir]
+
+Packages the commits on <branch> not on <base> as a self-contained git
+bundle, for handing off to a machine that IS authorized to push to origin.
+
+  branch       defaults to the current branch
+  base         defaults to origin/main
+  output-dir   defaults to $PACKAGE_BRANCH_DIR or ~/dev/bundles
+
+On the receiving machine:
+  git fetch <path-to-bundle> <branch>:<branch>
+  git checkout <branch>
+  git push origin <branch>
+EOF
+}
+
+[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { usage; exit 0; }
+
+branch="${1:-$(git branch --show-current)}"
+base="${2:-origin/main}"
+out_dir="${3:-${PACKAGE_BRANCH_DIR:-$HOME/dev/bundles}}"
+
+[[ -z "$branch" ]] && die "not on a branch and none given"
+git rev-parse --verify --quiet "$branch" >/dev/null || die "branch '$branch' not found"
+
+warn "fetching origin to refresh $base"
+git fetch origin
+
+git rev-parse --verify --quiet "$base" >/dev/null || die "base '$base' not found after fetch"
+
+ahead="$(git rev-list --count "$base".."$branch")"
+[[ "$ahead" -eq 0 ]] && die "'$branch' has no commits ahead of '$base' — nothing to package"
+
+[[ -n "$(git status --porcelain)" ]] && warn "working tree has uncommitted changes (not included in the bundle)"
+
+mkdir -p "$out_dir"
+safe_name="${branch//\//-}"
+stamp="$(date +%Y%m%dT%H%M%S)"
+bundle_path="$out_dir/${safe_name}_${stamp}.bundle"
+
+warn "bundling $ahead commit(s): $base..$branch"
+git bundle create "$bundle_path" "$base".."$branch"
+
+warn "verifying bundle"
+git bundle verify "$bundle_path"
+
+echo
+echo "bundle:  $bundle_path"
+echo "size:    $(du -h "$bundle_path" | cut -f1)"
+echo
+echo "on the authorized machine:"
+echo "  git fetch \"$bundle_path\" $branch:$branch"
+echo "  git checkout $branch"
+echo "  git push origin $branch"
