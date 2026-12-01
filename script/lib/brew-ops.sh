@@ -42,33 +42,52 @@ brew_run_update() {
 # from soft skips (individual package failures).
 # ---------------------------------------------------------------------------
 
+_brew_upgrade_hard_error() {
+  tail -n 30 "$LOGFILE" | grep -qE 'has been disabled|is not there|Permission denied|locked'
+}
+
 brew_run_upgrade() {
+  # Homebrew 7 upgrades auto_updates casks by default. Those apps update
+  # themselves, and root-owned ones (VS Code, WhatsApp) need sudo.
+  export HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1
+
   if $VERBOSE; then
     log_info "brew upgrade..."
     if brew upgrade --yes 2>&1 | tee -a "$LOGFILE"; then
       log_success "brew upgrade"
+    elif _brew_upgrade_hard_error; then
+      log_error "brew upgrade (see ${LOGFILE##*/} for details)"
     else
-      local _upgrade_tail
-      _upgrade_tail="$(tail -n 30 "$LOGFILE")"
-      if echo "$_upgrade_tail" | grep -qE 'has been disabled|is not there|Permission denied|locked'; then
-        log_error "brew upgrade (see ${LOGFILE##*/} for details)"
-      else
-        log_warn "brew upgrade (some packages skipped)"
-      fi
+      log_warn "brew upgrade (some packages skipped)"
     fi
+    return 0
+  fi
+
+  # Formulae run behind the spinner, where no prompt would be visible.
+  # Closed stdin makes input prompts fail fast; SUDO_ASKPASS makes brew call
+  # `sudo -A`, so a password prompt fails fast instead of hanging on the tty.
+  local _downloads
+  _downloads="$(brew --cache)/downloads"
+  if SUDO_ASKPASS=/usr/bin/false _SPINNER_WATCH_DIR="$_downloads" \
+      run_with_substep_streaming_spinner \
+      "brew upgrade" "$LOGFILE" brew upgrade --formula --yes </dev/null; then
+    :
+  elif ! _brew_upgrade_hard_error; then
+    substep_log_warn "some formulae skipped (see ${LOGFILE##*/})"
+  fi
+
+  # Cask upgrades can ask for a sudo password or to quit a running app, and
+  # those prompts write straight to the tty. Run them in the foreground.
+  local _casks
+  _casks="$(brew outdated --cask --quiet 2>/dev/null | tr '\n' ' ')" || _casks=""
+  [[ -n "${_casks// /}" ]] || return 0
+
+  substep_mark_dirty
+  substep_log_info "upgrading casks: ${_casks% } (may prompt)"
+  if brew upgrade --cask --yes 2>&1 | tee -a "$LOGFILE" | sed 's/^/        /'; then
+    substep_log_success "brew upgrade --cask"
   else
-    substep_start "brew upgrade"
-    if brew upgrade --yes >> "$LOGFILE" 2>&1; then
-      substep_stop ok "brew upgrade"
-    else
-      local _upgrade_tail
-      _upgrade_tail="$(tail -n 30 "$LOGFILE")"
-      if echo "$_upgrade_tail" | grep -qE 'has been disabled|is not there|Permission denied|locked'; then
-        substep_stop fail "brew upgrade (errors in ${LOGFILE##*/})"
-      else
-        substep_stop warn "brew upgrade (some packages skipped)"
-      fi
-    fi
+    substep_log_warn "brew upgrade --cask (see ${LOGFILE##*/})"
   fi
 }
 
@@ -103,6 +122,8 @@ brew_trust_taps() {
 _BREW_SUMMARY=""
 
 brew_run_bundle() {
+  # bundle may upgrade outdated entries; never prompt behind the spinner.
+  export HOMEBREW_NO_ASK=1
   local _log_lines_before
   _log_lines_before=$(wc -l < "$LOGFILE" 2>/dev/null || echo 0)
 
