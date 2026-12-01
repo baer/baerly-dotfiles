@@ -42,10 +42,15 @@ updatefork() {
 # Safeguards
 # ----------------------------------------------------------------------
 
-alias rm='rm -i'
-alias cp='cp -i'
-alias mv='mv -i'
-# -> Prevents accidentally clobbering files.
+# Agent shells (Claude Code sets CLAUDECODE=1) skip the interactive-only
+# aliases here and below: an agent can't answer a -i prompt, so the command
+# hangs or silently does nothing, and eza/bat reject flags agents pass to ls/cat.
+if [[ -z $CLAUDECODE ]]; then
+  alias rm='rm -i'
+  alias cp='cp -i'
+  alias mv='mv -i'
+  # -> Prevents accidentally clobbering files.
+fi
 alias mkdir='mkdir -p'
 
 # ----------------------------------------------------------------------
@@ -66,7 +71,9 @@ fi
 # ls / cat replacements
 # ----------------------------------------------------------------------
 
-if (( $+commands[eza] )); then
+if [[ -n $CLAUDECODE ]]; then
+  : # keep the system ls/cat for agent shells
+elif (( $+commands[eza] )); then
   alias ls="eza -F"
   alias ll="eza -laF --group-directories-first --sort=extension"
   alias tree="eza --tree"
@@ -76,7 +83,7 @@ elif (( $+commands[gls] )); then
 fi
 
 if (( $+commands[bat] )); then
-  alias cat="bat --paging=never"
+  [[ -z $CLAUDECODE ]] && alias cat="bat --paging=never"
   export BAT_THEME="ansi"
   export MANPAGER="sh -c 'col -bx | bat -l man -p'"
 fi
