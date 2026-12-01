@@ -53,6 +53,18 @@ what changed and why you changed your mind. Include a
 tried-and-abandoned approach or deferred work only when it would help
 whoever picks this up next.
 
+## Default to standard idioms
+
+For style/layout/naming/tooling decisions, default to the dominant
+modern convention without asking. Only escalate to a question when the
+project visibly deviates from it, or two conventions are genuinely
+co-equal in current practice. Don't menu-ize taste questions (e.g. four
+`AskUserQuestion` options for test layout, file casing, barrel files) —
+answer with the modern default and one sentence on why. Reserve
+`AskUserQuestion` for genuine forks: ambiguous requirements, non-obvious
+tradeoffs, or project-specific conventions that can't be derived from
+the codebase.
+
 ## AI Attribution
 
 Never add AI attribution unless explicitly requested. This applies
