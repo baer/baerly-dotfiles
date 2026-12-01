@@ -33,6 +33,19 @@ _SUBSTEP_CURSOR_DIRTY=0
 # Internal: parameterized spinner start/stop
 # ---------------------------------------------------------------------------
 
+# _spinner_download_summary dir
+# Prints e.g. "↓ 3 files 145MB" for recently written *.incomplete files.
+_spinner_download_summary() {
+  local count=0 bytes=0 size
+  while IFS= read -r size; do
+    count=$((count + 1))
+    bytes=$((bytes + size))
+  done < <(find "$1" -maxdepth 1 -name '*.incomplete' -mmin -1 \
+             -exec stat -f %z {} + 2>/dev/null)
+  (( count > 0 )) && printf '↓ %d file%s %dMB' "$count" "$([[ $count -eq 1 ]] || echo s)" $((bytes / 1048576))
+  return 0
+}
+
 # _spinner_start_impl message indent
 # Starts a background spinner animation with the given indent prefix.
 _spinner_start_impl() {
@@ -46,13 +59,24 @@ _spinner_start_impl() {
 
   _SPINNER_STATUS_FILE="$(mktemp "${TMPDIR:-/tmp}/.dotfiles_spinner.XXXXXX")"
 
+  local started=$SECONDS
   (
     trap 'exit 0' TERM
-    local i=0
+    local i=0 downloads=""
     while true; do
-      local extra=""
+      local extra="" elapsed=$((SECONDS - started))
+      # Elapsed time shows liveness for long steps; kept off short ones.
+      if (( elapsed >= 3 )); then
+        extra=" ${_DIM}${elapsed}s${_RST}"
+      fi
+      # Optional: report in-flight downloads (files ending in .incomplete
+      # written in the last minute) so slow network doesn't look like a hang.
+      if [[ -n "${_SPINNER_WATCH_DIR:-}" ]] && (( i % 12 == 0 )); then
+        downloads="$(_spinner_download_summary "$_SPINNER_WATCH_DIR")"
+      fi
+      [[ -n "$downloads" ]] && extra+=" ${_DIM}· ${downloads}${_RST}"
       if [[ -f "$_SPINNER_STATUS_FILE" ]] && [[ -s "$_SPINNER_STATUS_FILE" ]]; then
-        extra=" ${_DIM}· $(cat "$_SPINNER_STATUS_FILE")${_RST}"
+        extra+=" ${_DIM}· $(cat "$_SPINNER_STATUS_FILE")${_RST}"
       fi
       printf "\r\e[2K%s${_CYAN}%s${_RST} %s%s" "$indent" "${_SPINNER_FRAMES[$((i % ${#_SPINNER_FRAMES[@]}))]}" "$message" "$extra"
       i=$((i + 1))
@@ -171,12 +195,12 @@ run_with_substep_streaming_spinner() {
     "$@" 2>&1 || echo $? > "$exit_code_file"
   } | while IFS= read -r line; do
     printf '%s\n' "$line" >> "$logfile"
-    if [[ "$line" =~ ^(Installing|Upgrading|Using)[[:space:]]+(.+)$ ]]; then
-      local pkg="${BASH_REMATCH[2]}"
-      pkg="${pkg%%[[:space:]]*}"
-      if [[ -n "$_SPINNER_STATUS_FILE" ]]; then
-        printf '%s' "${BASH_REMATCH[1],,} ${pkg}" > "$_SPINNER_STATUS_FILE"
-      fi
+    # Show the latest meaningful output line as the spinner status.
+    local status="${line//$'\r'/}"
+    status="${status#==> }"
+    status="${status:0:50}"
+    if [[ -n "${status// /}" ]] && [[ -n "$_SPINNER_STATUS_FILE" ]]; then
+      printf '%s' "$status" > "$_SPINNER_STATUS_FILE"
     fi
   done
 
