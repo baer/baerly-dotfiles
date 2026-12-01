@@ -76,15 +76,23 @@ brew_run_upgrade() {
     substep_log_warn "some formulae skipped (see ${LOGFILE##*/})"
   fi
 
-  # Cask upgrades can ask for a sudo password or to quit a running app, and
-  # those prompts write straight to the tty. Run them in the foreground.
   local _casks
   _casks="$(brew outdated --cask --quiet 2>/dev/null | tr '\n' ' ')" || _casks=""
   [[ -n "${_casks// /}" ]] || return 0
 
+  # Casks get the same fail-fast guards, so the usual case stays quiet.
+  if SUDO_ASKPASS=/usr/bin/false _SPINNER_WATCH_DIR="$_downloads" \
+      run_with_substep_streaming_spinner \
+      "brew upgrade --cask" "$LOGFILE" brew upgrade --cask --yes </dev/null; then
+    return 0
+  fi
+
+  # A cask needed input, usually a sudo password. Retry in the foreground
+  # under script(1) so brew has a real tty to prompt on; the session is
+  # still appended to the log. Already-upgraded casks are skipped.
   substep_mark_dirty
-  substep_log_info "upgrading casks: ${_casks% } (may prompt)"
-  if brew upgrade --cask --yes 2>&1 | tee -a "$LOGFILE" | sed 's/^/        /'; then
+  substep_log_info "retrying casks in the foreground (may prompt)"
+  if script -q -a "$LOGFILE" brew upgrade --cask --yes; then
     substep_log_success "brew upgrade --cask"
   else
     substep_log_warn "brew upgrade --cask (see ${LOGFILE##*/})"
