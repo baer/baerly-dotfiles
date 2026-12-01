@@ -178,4 +178,4 @@
 [gpg]
 	format = ssh
 [user]
-	signingkey = /Users/ericbaer/.ssh/id_ed25519.pub
+	signingkey = ~/.ssh/id_ed25519.pub
