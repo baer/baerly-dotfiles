@@ -11,19 +11,10 @@
   stop and ask for merge approval.
 - Do not infer merge authorization from the requested outcome.
 
-## Git push authority — hard stop
+## Git push authority
 
-- Never run `git push`, force-push, publish a branch, or otherwise update
-  remote refs unless the user explicitly authorizes that specific push
-  after the local commit exists.
-- “Complete,” “finish,” “ship,” “address the review,” “update the PR,” and
-  similar requests do not grant push permission.
-- Finish work locally: verify it, commit it if authorized, report the commit
-  hash and destination branch, then stop.
-- Ask for permission in this form: “Commit `<sha>` is ready to push to
-  `<remote>/<branch>`. May I push it?”
-- Tool or escalation approval only permits executing the approved command;
-  it does not replace explicit push authorization.
+Don’t push without my explicit request. When I ask you to push, commit as
+needed and push without asking again.
 
 ## PR Descriptions, Code Comments, and Planning Docs
 
